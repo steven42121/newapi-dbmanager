@@ -5,7 +5,7 @@ inside a SQLite database.
 
 It was written for the database file in this workspace:
 
-- `E:\dev\中转站\db\one-api.db`
+- `\one-api.db`
 
 The script uses only Python standard library modules, so it can run without
 installing extra Python packages.
@@ -47,9 +47,9 @@ That means the current working directory is checked first.
 ## Basic usage
 
 ```powershell
-python E:\dev\中转站\manage_channels.py --help
-python E:\dev\中转站\manage_channels.py stats
-python E:\dev\中转站\manage_channels.py list --type 57 --limit 20
+python manage_channels.py --help
+python manage_channels.py stats
+python manage_channels.py list --type 57 --limit 20
 ```
 
 ## Import token files
@@ -59,19 +59,19 @@ The importer scans a directory for files matching `token_*.json`.
 Dry run:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py import-tokens --tokens-dir E:\tokens --dry-run
+python manage_channels.py import-tokens --tokens-dir E:\tokens --dry-run
 ```
 
 Real import:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py import-tokens --tokens-dir E:\tokens
+python manage_channels.py import-tokens --tokens-dir E:\tokens
 ```
 
 Import and update existing channel keys when the channel name already exists:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py import-tokens --tokens-dir E:\tokens --update-existing
+python manage_channels.py import-tokens --tokens-dir E:\tokens --update-existing
 ```
 
 Notes:
@@ -87,19 +87,19 @@ Notes:
 Dry run:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py export-tokens --type 57 --output-dir E:\exported_tokens --dry-run
+python manage_channels.py export-tokens --type 57 --output-dir E:\exported_tokens --dry-run
 ```
 
 Real export:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py export-tokens --type 57 --output-dir E:\exported_tokens
+python manage_channels.py export-tokens --type 57 --output-dir E:\exported_tokens
 ```
 
 Export a smaller sample:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py export-tokens --type 57 --limit 20 --output-dir E:\exported_tokens
+python manage_channels.py export-tokens --type 57 --limit 20 --output-dir E:\exported_tokens
 ```
 
 Notes:
@@ -113,13 +113,13 @@ Notes:
 Dry run:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py prune-tokens --tokens-dir E:\tokens --dry-run
+python manage_channels.py prune-tokens --tokens-dir E:\tokens --dry-run
 ```
 
 Real prune:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py prune-tokens --tokens-dir E:\tokens --yes
+python manage_channels.py prune-tokens --tokens-dir E:\tokens --yes
 ```
 
 Notes:
@@ -134,10 +134,10 @@ Notes:
 Examples:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py list --type 57 --limit 10
-python E:\dev\中转站\manage_channels.py list --names aaiex919,abaud205
-python E:\dev\中转站\manage_channels.py list --name-contains edu --limit 30
-python E:\dev\中转站\manage_channels.py list --group default --status 1
+python manage_channels.py list --type 57 --limit 10
+python manage_channels.py list --names aaiex919,abaud205
+python manage_channels.py list --name-contains edu --limit 30
+python manage_channels.py list --group default --status 1
 ```
 
 ## Change group or tag
@@ -145,25 +145,25 @@ python E:\dev\中转站\manage_channels.py list --group default --status 1
 Dry run first:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py set-group --type 57 --name-contains edu --value default --dry-run
-python E:\dev\中转站\manage_channels.py set-tag --ids 7,8,9 --value vip --dry-run
+python manage_channels.py set-group --type 57 --name-contains edu --value default --dry-run
+python manage_channels.py set-tag --ids 7,8,9 --value vip --dry-run
 ```
 
 Then apply:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py set-group --type 57 --name-contains edu --value default
-python E:\dev\中转站\manage_channels.py set-tag --ids 7,8,9 --value vip
+python manage_channels.py set-group --type 57 --name-contains edu --value default
+python manage_channels.py set-tag --ids 7,8,9 --value vip
 ```
 
 ## Enable or disable channels
 
 ```powershell
-python E:\dev\中转站\manage_channels.py enable --names aaiex919,abaud205 --dry-run
-python E:\dev\中转站\manage_channels.py enable --names aaiex919,abaud205
+python manage_channels.py enable --names aaiex919,abaud205 --dry-run
+python manage_channels.py enable --names aaiex919,abaud205
 
-python E:\dev\中转站\manage_channels.py disable --ids 7,8,9 --dry-run
-python E:\dev\中转站\manage_channels.py disable --ids 7,8,9
+python manage_channels.py disable --ids 7,8,9 --dry-run
+python manage_channels.py disable --ids 7,8,9
 ```
 
 ## Delete channels
@@ -171,25 +171,25 @@ python E:\dev\中转站\manage_channels.py disable --ids 7,8,9
 Preview:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py delete --type 57 --name-contains teambug --dry-run
+python manage_channels.py delete --type 57 --name-contains teambug --dry-run
 ```
 
 Delete by name:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py delete --names aaiex919,abaud205 --yes
+python manage_channels.py delete --names aaiex919,abaud205 --yes
 ```
 
 Delete by id:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py delete --ids 7,8,9 --yes
+python manage_channels.py delete --ids 7,8,9 --yes
 ```
 
 Delete everything matched by a broad filter:
 
 ```powershell
-python E:\dev\中转站\manage_channels.py delete --group default --type 57 --yes
+python manage_channels.py delete --group default --type 57 --yes
 ```
 
 Important:
