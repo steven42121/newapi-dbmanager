@@ -1,7 +1,3 @@
-# newapi-dbmanager
-渠道管理脚本
-
-
 # Channel Manager
 
 `manage_channels.py` is a small command line tool for managing New API channels
@@ -11,14 +7,16 @@ It was written for the database file in this workspace:
 
 - `E:\dev\中转站\db\one-api.db`
 
-  The script uses only Python standard library modules, so it can run without
-  installing extra Python packages.
+The script uses only Python standard library modules, so it can run without
+installing extra Python packages.
 
 ## What it can do
 
 - Show channel statistics
 - List channels with filters
 - Import `token_*.json` files as `type=57` channels
+- Export token-like channel keys back to `token_*.json`
+- Prune channels that are not present in a token directory
 - Update channel group
 - Update channel tag
 - Enable channels
@@ -34,11 +32,17 @@ It was written for the database file in this workspace:
 
 ## Default database
 
-If you do not pass `--db`, the script uses:
+If you do not pass `--db`, the script looks for a database in this order:
 
 ```text
-E:\dev\中转站\db\one-api.db
+.\db\one-api.db
+.\one-api.db
+<script-folder>\db\one-api.db
+<script-folder>\one-api.db
+<parent-of-script-folder>\db\one-api.db
 ```
+
+That means the current working directory is checked first.
 
 ## Basic usage
 
@@ -77,6 +81,53 @@ Notes:
 - You can override the template with `--template-id`
 - You can override imported group/tag/models with `--default-group`,
   `--default-tag`, and `--models`
+
+## Export token files
+
+Dry run:
+
+```powershell
+python E:\dev\中转站\manage_channels.py export-tokens --type 57 --output-dir E:\exported_tokens --dry-run
+```
+
+Real export:
+
+```powershell
+python E:\dev\中转站\manage_channels.py export-tokens --type 57 --output-dir E:\exported_tokens
+```
+
+Export a smaller sample:
+
+```powershell
+python E:\dev\中转站\manage_channels.py export-tokens --type 57 --limit 20 --output-dir E:\exported_tokens
+```
+
+Notes:
+
+- The exported files keep the raw JSON key content from the database
+- File names default to `token_<email>.json` when the key contains an email
+- Add `--include-id` if you want channel id in the exported filename
+
+## Prune against token directory
+
+Dry run:
+
+```powershell
+python E:\dev\中转站\manage_channels.py prune-tokens --tokens-dir E:\tokens --dry-run
+```
+
+Real prune:
+
+```powershell
+python E:\dev\中转站\manage_channels.py prune-tokens --tokens-dir E:\tokens --yes
+```
+
+Notes:
+
+- `prune-tokens` defaults to `type=57`
+- It compares token-derived channel names with database channel names
+- Rows that are not represented in the token directory are deleted
+- Always run `--dry-run` first
 
 ## List channels
 
@@ -162,14 +213,37 @@ one-api.delete.YYYYMMDD-HHMMSS.db
 If `PyInstaller` is available:
 
 ```powershell
-pyinstaller --onefile --name manage_channels E:\dev\中转站\manage_channels.py
+python -m PyInstaller --onefile --name manage_channels E:\dev\中转站\manage_channels.py
+python -m PyInstaller --onefile --windowed --name manage_channels_gui E:\dev\中转站\manage_channels_gui.py
 ```
 
-The output executable will be created under:
+The output executables will be created under:
 
 ```text
 E:\dev\中转站\dist\manage_channels.exe
+E:\dev\中转站\dist\manage_channels_gui.exe
 ```
+
+When running the packaged exe, the default database lookup order is:
+
+1. `dist\db\one-api.db`
+2. `dist\one-api.db`
+3. `.\db\one-api.db` relative to the current working directory
+4. `.\one-api.db` relative to the current working directory
+5. `..\db\one-api.db` relative to the exe
+
+You can always override it with `--db`.
+
+## GUI
+
+The GUI is a thin wrapper over the same CLI logic.
+
+Use it when you want:
+
+- A file picker for the database path
+- A file picker for token and export directories
+- Buttons for dry-run and apply actions
+- A visible log panel without typing commands manually
 
 ## Recommended workflow
 

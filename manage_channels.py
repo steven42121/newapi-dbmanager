@@ -25,15 +25,37 @@ import shutil
 import sqlite3
 import sys
 import time
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-DEFAULT_DB_PATH = SCRIPT_DIR / "db" / "one-api.db"
+def resolve_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.argv[0]).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+SCRIPT_DIR = resolve_base_dir()
+
+
+def resolve_default_db_path() -> Path:
+    candidates = [
+        Path.cwd() / "db" / "one-api.db",
+        Path.cwd() / "one-api.db",
+        SCRIPT_DIR / "db" / "one-api.db",
+        SCRIPT_DIR / "one-api.db",
+        SCRIPT_DIR.parent / "db" / "one-api.db",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+DEFAULT_DB_PATH = resolve_default_db_path()
 DEFAULT_TOKEN_GLOB = "token_*.json"
+DEFAULT_EXPORT_DIR = Path.cwd() / "exported_tokens"
 STATUS_LABELS = {
     1: "enabled",
     2: "disabled",
@@ -217,6 +239,64 @@ def iter_token_files(tokens_dir: Path, pattern: str) -> Iterable[Path]:
             yield path
 
 
+def load_token_files(tokens_dir: Path, pattern: str, limit: int | None = None) -> list[Path]:
+    files = list(iter_token_files(tokens_dir, pattern))
+    if limit is not None:
+        files = files[:limit]
+    return files
+
+
+def load_token_file(token_path: Path) -> tuple[dict[str, object], str]:
+    key_text = token_path.read_text("utf-8")
+    payload = validate_token_payload(token_path, json.loads(key_text))
+    return payload, key_text
+
+
+def collect_token_names(tokens_dir: Path, pattern: str, limit: int | None = None) -> tuple[list[Path], set[str]]:
+    files = load_token_files(tokens_dir, pattern, limit)
+    names: set[str] = set()
+    for token_path in files:
+        payload, _ = load_token_file(token_path)
+        names.add(derive_channel_name(token_path, payload))
+    return files, names
+
+
+def normalize_token_export_stem(name: str) -> str:
+    safe = name.strip().replace("@", "_").replace(":", "_").replace("/", "_").replace("\\", "_")
+    return "".join(ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in safe)
+
+
+def choose_export_filename(
+    output_dir: Path,
+    row: sqlite3.Row,
+    payload: dict[str, object],
+    used_names: set[str],
+    include_id: bool,
+) -> Path:
+    email = str(payload.get("email", "")).strip()
+    if email:
+        stem = normalize_token_export_stem(email)
+    else:
+        stem = normalize_token_export_stem(str(row["name"]))
+
+    if include_id:
+        base_name = f"token_{stem}_{row['id']}.json"
+    else:
+        base_name = f"token_{stem}.json"
+
+    candidate = base_name
+    index = 2
+    while candidate.lower() in used_names or (output_dir / candidate).exists():
+        suffix = f"_{index}"
+        if include_id:
+            candidate = f"token_{stem}_{row['id']}{suffix}.json"
+        else:
+            candidate = f"token_{stem}{suffix}.json"
+        index += 1
+    used_names.add(candidate.lower())
+    return output_dir / candidate
+
+
 def row_to_insert_values(
     template: sqlite3.Row,
     channel_id: int,
@@ -354,9 +434,7 @@ def cmd_import_tokens(args: argparse.Namespace) -> int:
         next_id = con.execute("select ifnull(max(id), 0) from channels").fetchone()[0] + 1
         created_time = int(time.time())
 
-        files = list(iter_token_files(tokens_dir, args.pattern))
-        if args.limit is not None:
-            files = files[: args.limit]
+        files = load_token_files(tokens_dir, args.pattern, args.limit)
 
         cols = [info[1] for info in con.execute("pragma table_info(channels)").fetchall()]
         insert_sql = "insert into channels ({}) values ({})".format(
@@ -369,9 +447,8 @@ def cmd_import_tokens(args: argparse.Namespace) -> int:
         skipped = 0
 
         for token_path in files:
-            payload = validate_token_payload(token_path, json.loads(token_path.read_text("utf-8")))
+            payload, key_text = load_token_file(token_path)
             name = derive_channel_name(token_path, payload)
-            key_text = token_path.read_text("utf-8")
             existing = existing_by_name.get(name)
 
             if existing and not args.update_existing:
@@ -423,6 +500,70 @@ def cmd_import_tokens(args: argparse.Namespace) -> int:
         return 0
 
 
+def cmd_export_tokens(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    filters = build_filters(args)
+    where_sql, params = filters_to_where(filters)
+    output_dir = Path(args.output_dir)
+
+    with connect_db(db_path) as con:
+        ensure_channels_table(con)
+        rows = con.execute(
+            f"select id, name, type, status, `group`, key from channels{where_sql} order by id asc",
+            params,
+        ).fetchall()
+        if args.limit is not None:
+            rows = rows[: args.limit]
+        if not rows:
+            print("matched_rows: 0")
+            return 0
+
+        plans: list[tuple[sqlite3.Row, dict[str, object], str, Path]] = []
+        used_names: set[str] = set()
+        skipped_invalid = 0
+
+        for row in rows:
+            try:
+                payload = validate_token_payload(
+                    Path(f"channel-{row['id']}.json"),
+                    json.loads(row["key"]),
+                )
+            except Exception:
+                skipped_invalid += 1
+                continue
+            export_path = choose_export_filename(
+                output_dir=output_dir,
+                row=row,
+                payload=payload,
+                used_names=used_names,
+                include_id=args.include_id,
+            )
+            plans.append((row, payload, row["key"], export_path))
+
+        print(f"matched_rows: {len(rows)}")
+        print(f"exportable_rows: {len(plans)}")
+        print(f"skipped_invalid_keys: {skipped_invalid}")
+        if plans:
+            print(
+                "sample_files:",
+                ", ".join(plan[3].name for plan in plans[: min(10, len(plans))]),
+            )
+
+        if args.dry_run:
+            print("dry_run: no files written")
+            return 0
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        written = 0
+        for _, _, key_text, export_path in plans:
+            export_path.write_text(key_text, encoding="utf-8")
+            written += 1
+
+        print(f"output_dir: {output_dir}")
+        print(f"written_files: {written}")
+        return 0
+
+
 def run_update(
     args: argparse.Namespace,
     assignments: dict[str, object],
@@ -456,6 +597,52 @@ def run_update(
         con.execute(f"update channels set {set_sql}{where_sql}", params)
         con.commit()
         print("updated_rows:", len(rows))
+        return 0
+
+
+def cmd_prune_tokens(args: argparse.Namespace) -> int:
+    db_path = Path(args.db)
+    tokens_dir = Path(args.tokens_dir)
+    filters = build_filters(args)
+    require_targeting(filters, allow_all=args.all)
+    where_sql, where_params = filters_to_where(filters)
+
+    files, token_names = collect_token_names(tokens_dir, args.pattern, args.limit)
+
+    with connect_db(db_path) as con:
+        ensure_channels_table(con)
+        rows = con.execute(
+            f"select id, name from channels{where_sql} order by id asc", where_params
+        ).fetchall()
+        to_delete = [row for row in rows if row["name"] not in token_names]
+
+        print(f"token_files_scanned: {len(files)}")
+        print(f"token_names: {len(token_names)}")
+        print(f"matched_rows: {len(rows)}")
+        print(f"rows_to_delete: {len(to_delete)}")
+        if to_delete:
+            print(
+                "sample:",
+                ", ".join(f"{row['id']}:{row['name']}" for row in to_delete[:10]),
+            )
+
+        if args.dry_run:
+            print("dry_run: no database changes written")
+            return 0
+        if not args.yes:
+            raise ChannelManagerError("prune-tokens requires --yes")
+        if not to_delete:
+            print("no changes")
+            return 0
+
+        backup_path = backup_db(db_path, "prune-tokens")
+        print(f"backup_created: {backup_path}")
+
+        ids = [row["id"] for row in to_delete]
+        sql = "delete from channels where id in ({})".format(",".join("?" for _ in ids))
+        con.execute(sql, ids)
+        con.commit()
+        print(f"deleted_rows: {len(ids)}")
         return 0
 
 
@@ -548,6 +735,37 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser.add_argument("--limit", type=int)
     import_parser.add_argument("--dry-run", action="store_true")
     import_parser.set_defaults(func=cmd_import_tokens)
+
+    export_parser = subparsers.add_parser(
+        "export-tokens",
+        help="export token-like channel keys to token_*.json files",
+    )
+    add_common_filter_args(export_parser)
+    export_parser.add_argument(
+        "--output-dir",
+        default=str(DEFAULT_EXPORT_DIR),
+        help=f"directory to write exported token files (default: {DEFAULT_EXPORT_DIR})",
+    )
+    export_parser.add_argument("--limit", type=int)
+    export_parser.add_argument("--include-id", action="store_true")
+    export_parser.add_argument("--dry-run", action="store_true")
+    export_parser.set_defaults(func=cmd_export_tokens)
+
+    prune_parser = subparsers.add_parser(
+        "prune-tokens",
+        help="delete channels whose names are not present in a token directory",
+    )
+    add_common_filter_args(prune_parser)
+    prune_parser.add_argument("--tokens-dir", default=str(SCRIPT_DIR))
+    prune_parser.add_argument("--pattern", default=DEFAULT_TOKEN_GLOB)
+    prune_parser.add_argument("--limit", type=int)
+    prune_parser.add_argument("--all", action="store_true")
+    prune_parser.add_argument("--yes", action="store_true")
+    prune_parser.add_argument("--dry-run", action="store_true")
+    prune_parser.set_defaults(
+        func=cmd_prune_tokens,
+        type=CODex_CHANNEL_TYPE,
+    )
 
     set_group_parser = subparsers.add_parser("set-group", help="update group")
     add_common_filter_args(set_group_parser)
