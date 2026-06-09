@@ -213,15 +213,15 @@ one-api.delete.YYYYMMDD-HHMMSS.db
 If `PyInstaller` is available:
 
 ```powershell
-python -m PyInstaller --onefile --name manage_channels E:\dev\中转站\manage_channels.py
-python -m PyInstaller --onefile --windowed --name manage_channels_gui E:\dev\中转站\manage_channels_gui.py
+python -m PyInstaller --onefile --name manage_channels manage_channels.py
+python -m PyInstaller --onefile --windowed --name manage_channels_gui manage_channels_gui.py
 ```
 
 The output executables will be created under:
 
 ```text
-E:\dev\中转站\dist\manage_channels.exe
-E:\dev\中转站\dist\manage_channels_gui.exe
+dist\manage_channels.exe
+dist\manage_channels_gui.exe
 ```
 
 When running the packaged exe, the default database lookup order is:
